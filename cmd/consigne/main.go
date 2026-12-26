@@ -1,0 +1,75 @@
+// Command consigne manages a user's global agent instructions: the user-level
+// files coding agents such as Claude Code and Codex load in every session.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"runtime/debug"
+	"strings"
+)
+
+const usage = `consigne manages the global instructions your coding agents load in every session.
+
+Usage:
+  consigne --version  print the version and exit
+  consigne --help     print this help and exit
+`
+
+// version is set at release build time with -ldflags "-X main.version=…".
+// Builds without it (go install, go build) take it from the module's build
+// info instead.
+var version = ""
+
+// versionString returns the version to report, without a leading "v".
+func versionString() string {
+	v := version
+	if v == "" {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			v = info.Main.Version
+		}
+	}
+	if v == "" || v == "(devel)" {
+		return "devel"
+	}
+	return strings.TrimPrefix(v, "v")
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run is the command's body, returning its exit status.
+func run(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("consigne", flag.ContinueOnError)
+	// Usage is printed below, to stdout when it was asked for.
+	flags.SetOutput(io.Discard)
+	showVersion := flags.Bool("version", false, "")
+	err := flags.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return write(stdout, stderr, usage)
+	case err != nil:
+		_, _ = fmt.Fprintf(stderr, "consigne: %v\n", err)
+		return 2
+	case *showVersion:
+		return write(stdout, stderr, "consigne "+versionString()+"\n")
+	case flags.NArg() > 0:
+		_, _ = fmt.Fprintf(stderr, "consigne: unknown command %q\n", strings.Join(flags.Args(), " "))
+		return 2
+	default:
+		return write(stdout, stderr, usage)
+	}
+}
+
+// write prints text to stdout and returns the exit status.
+func write(stdout, stderr io.Writer, text string) int {
+	if _, err := io.WriteString(stdout, text); err != nil {
+		_, _ = fmt.Fprintln(stderr, "consigne:", err)
+		return 1
+	}
+	return 0
+}
